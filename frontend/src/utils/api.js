@@ -1,51 +1,84 @@
-const dataEndpoints = {
-  users: new URL('../data/users.json', import.meta.url).href,
-  tickets: new URL('../data/tickets.json', import.meta.url).href,
-};
+const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
 
-const ticketStorageKey = 'tult_tickets';
+const TOKEN_STORAGE_KEY = 'accessToken';
+const USER_STORAGE_KEY = 'activeUser';
 
-export async function fetchData(resourceName) {
-  const url = dataEndpoints[resourceName] || resourceName;
-  const response = await fetch(url);
-
-  if (!response.ok) {
-    throw new Error(`Gagal memuat data ${resourceName} (Status: ${response.status})`);
-  }
-
-  return await response.json();
+export function getAccessToken() {
+  return localStorage.getItem(TOKEN_STORAGE_KEY);
 }
 
-export async function postData(resourceName, data) {
-  if (resourceName !== 'tickets') {
-    throw new Error(`POST tidak didukung untuk data ${resourceName}.`);
+export function getActiveUser() {
+  try {
+    const raw = localStorage.getItem(USER_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setAuthSession(accessToken, user) {
+  localStorage.setItem(TOKEN_STORAGE_KEY, accessToken);
+  localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
+}
+
+export function clearAuthSession() {
+  localStorage.removeItem(TOKEN_STORAGE_KEY);
+  localStorage.removeItem(USER_STORAGE_KEY);
+}
+
+async function apiRequest(path, { method = 'GET', body, auth = true } = {}) {
+  const headers = {};
+  if (body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+  }
+  if (auth) {
+    const token = getAccessToken();
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
   }
 
-  if (!data || typeof data !== 'object' || Array.isArray(data)) {
-    throw new Error('Data tiket tidak valid.');
+  let response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    throw new Error('Gagal terhubung ke server backend. Pastikan server sudah berjalan.');
   }
 
-  const [tickets, savedTicketsValue] = await Promise.all([
-    fetchData('tickets'),
-    Promise.resolve(localStorage.getItem(ticketStorageKey)),
-  ]);
-  const savedTickets = savedTicketsValue ? JSON.parse(savedTicketsValue) : [];
+  const data = await response.json().catch(() => null);
 
-  if (!Array.isArray(tickets) || !Array.isArray(savedTickets)) {
-    throw new Error('Format data tiket tidak valid.');
+  if (!response.ok) {
+    const message = Array.isArray(data?.message)
+      ? data.message.join(', ')
+      : data?.message || `Permintaan gagal (Status: ${response.status})`;
+    const error = new Error(message);
+    error.status = response.status;
+    throw error;
   }
 
-  const nextTicketNumber = [...tickets, ...savedTickets].reduce((max, ticket) => {
-    const match = /^TKT-(\d+)$/.exec(ticket.id);
-    return match ? Math.max(max, Number(match[1])) : max;
-  }, 0) + 1;
-  const newTicket = {
-    ...data,
-    id: `TKT-${String(nextTicketNumber).padStart(3, '0')}`,
-  };
+  return data;
+}
 
-  savedTickets.push(newTicket);
-  localStorage.setItem(ticketStorageKey, JSON.stringify(savedTickets));
+export async function loginUser(username, password) {
+  const result = await apiRequest('/auth/login', {
+    method: 'POST',
+    body: { username, password },
+    auth: false,
+  });
+  setAuthSession(result.accessToken, result.user);
+  return result;
+}
 
-  return newTicket;
+export async function getCurrentUser() {
+  const user = await apiRequest('/auth/me');
+  localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
+  return user;
+}
+
+export function getUserById(id) {
+  return apiRequest(`/users/${encodeURIComponent(id)}`);
 }

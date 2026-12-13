@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Building2, User, Lock, LogIn, Loader2, AlertCircle } from 'lucide-react';
-import { fetchData } from '../utils/api';
+import { loginUser } from '../utils/api';
 
 export default function Login() {
   const navigate = useNavigate();
@@ -23,21 +23,7 @@ export default function Login() {
     try {
       setIsLoading(true);
 
-      const users = await fetchData('users');
-
-      await new Promise((resolve) => setTimeout(resolve, 600));
-
-      const matchedUser = users.find(
-        (u) =>
-          u.username.toLowerCase() === username.trim().toLowerCase() &&
-          u.password === password
-      );
-
-      if (!matchedUser) {
-        throw new Error('Username atau password yang kamu masukkan salah.');
-      }
-
-      localStorage.setItem('activeUser', JSON.stringify(matchedUser));
+      await loginUser(username.trim(), password);
 
       window.dispatchEvent(new Event('userRoleChanged'));
 

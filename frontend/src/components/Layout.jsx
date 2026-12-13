@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { NavLink, Outlet } from 'react-router-dom';
+import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { 
   Home, 
   PlusCircle, 
@@ -12,31 +12,53 @@ import {
   UserCheck,
   ClipboardCheck,
 } from 'lucide-react';
-import { fetchData } from '../utils/api';
+import {
+  clearAuthSession,
+  getAccessToken,
+  getActiveUser,
+  getCurrentUser,
+} from '../utils/api';
 
 export default function Layout() {
+  const navigate = useNavigate();
   const [isOpen, setIsOpen] = useState(false);
-  const [activeUser, setActiveUser] = useState(null);
+  const [activeUser, setActiveUser] = useState(() => getActiveUser());
+  const token = getAccessToken();
 
   useEffect(() => {
+    if (!token) {
+      navigate('/login', { replace: true });
+      return;
+    }
+
+    let active = true;
     const loadActiveUser = async () => {
       try {
-        const users = await fetchData('users');
-
-        const savedUser = JSON.parse(localStorage.getItem('activeUser'));
-        if (savedUser) {
-          setActiveUser(savedUser);
-        } else {
-          const defaultStudent = users.find((u) => u.role === 'mahasiswa') || users[0];
-          setActiveUser(defaultStudent);
-        }
+        const user = await getCurrentUser();
+        if (active) setActiveUser(user);
       } catch (error) {
-        console.error('Gagal memuat pengguna di sidebar:', error);
+        if (error?.status === 401) {
+          clearAuthSession();
+          navigate('/login', { replace: true });
+        } else {
+          console.error('Gagal memuat pengguna di sidebar:', error);
+        }
       }
     };
 
     loadActiveUser();
-  }, []);
+
+    const handleRoleChange = () => {
+      setActiveUser(getActiveUser());
+    };
+    window.addEventListener('userRoleChanged', handleRoleChange);
+    return () => {
+      active = false;
+      window.removeEventListener('userRoleChanged', handleRoleChange);
+    };
+  }, [navigate, token]);
+
+  if (!token) return null;
 
   const role = activeUser?.role || 'mahasiswa';
 
