@@ -97,12 +97,31 @@ export async function getCurrentUser() {
   return user;
 }
 
+export function getTechnicians() {
+  return apiRequest('/users/technicians');
+}
 // ---------- Users ----------
 
 export function getUserById(id) {
   return apiRequest(`/users/${encodeURIComponent(id)}`);
 }
 
+export async function getTicketsByStatus(status) {
+  const tickets = await apiRequest(`/tickets/status/${encodeURIComponent(status)}`);
+  return Array.isArray(tickets) ? tickets.map(normalizeTicket) : [];
+}
+export async function getTicketsBySubmitter(userId) {
+  const tickets = await apiRequest(`/tickets/submitter/${encodeURIComponent(userId)}`);
+  return Array.isArray(tickets) ? tickets.map(normalizeTicket) : [];
+}
+
+export async function assignTechnician(ticketId, technicianId) {
+  const ticket = await apiRequest(`/tickets/${encodeURIComponent(ticketId)}/assign`, {
+    method: 'PATCH',
+    body: { technicianId },
+  });
+  return normalizeTicket(ticket);
+}
 // ---------- Tickets ----------
 
 export async function createTicket(payload) {
