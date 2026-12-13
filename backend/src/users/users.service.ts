@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 
+/** Field user yang aman dikirim ke client (tanpa password). */
 export const publicUserSelect = {
   id: true,
   role: true,
@@ -19,6 +20,7 @@ export class UsersService {
       orderBy: { name: 'asc' },
     });
   }
+
   async findById(id: string) {
     const user = await this.prisma.user.findUnique({
       where: { id },

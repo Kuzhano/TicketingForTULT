@@ -96,6 +96,13 @@ export class TicketsService {
     return this.findMany({ userId });
   }
 
+  findByTechnician(technicianId: string, requester: AuthUser) {
+    if (requester.role === 'teknisi' && requester.sub !== technicianId) {
+      throw new ForbiddenException('Teknisi hanya dapat melihat tugas miliknya');
+    }
+    return this.findMany({ technicianId });
+  }
+
   /**
    * Jumlah tiket total & per status, dikelompokkan per bulan (berdasarkan waktuAju).
    * Jika `year` diisi, hanya bulan pada tahun tersebut.
@@ -140,7 +147,73 @@ export class TicketsService {
     return { year: year ?? null, summary, monthly: rows };
   }
 
- async updateStatusByAdmin(id: string, input: AdminStatusInput) {
+  // ---------- UPDATE ----------
+
+  /** Admin menugaskan teknisi ke tiket. */
+  async assignTechnician(id: string, technicianId: string) {
+    const ticket = await this.findById(id);
+    if (ticket.status === 'Selesai' || ticket.status === 'Tervalidasi') {
+      throw new BadRequestException(
+        `Tiket berstatus ${ticket.status} tidak dapat ditugaskan ulang`,
+      );
+    }
+
+    const technician = await this.prisma.user.findUnique({
+      where: { id: technicianId },
+    });
+    if (!technician || technician.role !== 'teknisi') {
+      throw new BadRequestException(
+        `User "${technicianId}" tidak ditemukan atau bukan teknisi`,
+      );
+    }
+
+    return this.prisma.ticket.update({
+      where: { id },
+      data: { technicianId },
+      include: ticketInclude,
+    });
+  }
+
+  /** Teknisi menandai tiket yang ditugaskan kepadanya sebagai Selesai. */
+  async updateStatusByTechnician(
+    id: string,
+    technician: AuthUser,
+    input: TechnicianStatusInput,
+  ) {
+    if (input.status !== 'Selesai') {
+      throw new BadRequestException('Teknisi hanya dapat mengubah status ke "Selesai"');
+    }
+
+    const ticket = await this.findById(id);
+    if (ticket.technicianId !== technician.sub) {
+      throw new ForbiddenException('Tiket ini tidak ditugaskan kepada Anda');
+    }
+    if (ticket.status !== 'Diproses') {
+      throw new BadRequestException(
+        `Hanya tiket berstatus Diproses yang dapat diselesaikan (status saat ini: ${ticket.status})`,
+      );
+    }
+
+    return this.prisma.ticket.update({
+      where: { id },
+      data: {
+        status: 'Selesai',
+        catatanTeknisi: input.catatanTeknisi ?? ticket.catatanTeknisi,
+        namaFileFotoPerbaikan:
+          input.namaFileFotoPerbaikan ?? ticket.namaFileFotoPerbaikan,
+        tanggalDokumentasi: new Date(),
+      },
+      include: ticketInclude,
+    });
+  }
+
+  /**
+   * Admin mengubah status:
+   * - Diproses    : dari Menunggu (mulai dikerjakan, set waktuKlaim/claimedAt)
+   *                 atau dari Selesai (validasi ditolak, opsional alasanPenolakan)
+   * - Tervalidasi : dari Selesai
+   */
+  async updateStatusByAdmin(id: string, input: AdminStatusInput) {
     const ticket = await this.findById(id);
 
     if (input.status === 'Diproses') {

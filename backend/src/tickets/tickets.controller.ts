@@ -93,6 +93,56 @@ export class TicketsController {
     return this.ticketsService.findBySubmitter(userId, user);
   }
 
+  /** GET /tickets/technician/:technicianId — tiket berdasarkan teknisi. */
+  @Get('technician/:technicianId')
+  @Roles('admin', 'teknisi')
+  findByTechnician(
+    @Param('technicianId') technicianId: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.ticketsService.findByTechnician(technicianId, user);
+  }
+
+  /** GET /tickets/:id — detail tiket. */
+  @Get(':id')
+  findById(@Param('id') id: string) {
+    return this.ticketsService.findById(id);
+  }
+
+  /** PATCH /tickets/:id/assign — body: { technicianId } (admin). */
+  @Patch(':id/assign')
+  @Roles('admin')
+  assign(@Param('id') id: string, @Body() rawBody: unknown) {
+    const body = ensureObject(rawBody);
+    return this.ticketsService.assignTechnician(
+      id,
+      requiredString(body, 'technicianId'),
+    );
+  }
+
+  /**
+   * PATCH /tickets/:id/technician-status (teknisi)
+   * body: { status: "Selesai", catatanTeknisi?, namaFileFotoPerbaikan? }
+   */
+  @Patch(':id/technician-status')
+  @Roles('teknisi')
+  updateStatusByTechnician(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthUser,
+    @Body() rawBody: unknown,
+  ) {
+    const body = ensureObject(rawBody);
+    return this.ticketsService.updateStatusByTechnician(id, user, {
+      status: parseStatus(body.status),
+      catatanTeknisi: optionalString(body, 'catatanTeknisi'),
+      namaFileFotoPerbaikan: optionalString(body, 'namaFileFotoPerbaikan'),
+    });
+  }
+
+  /**
+   * PATCH /tickets/:id/admin-status (admin)
+   * body: { status: "Diproses" | "Tervalidasi", claimedAt?, alasanPenolakan? }
+   */
   @Patch(':id/admin-status')
   @Roles('admin')
   updateStatusByAdmin(@Param('id') id: string, @Body() rawBody: unknown) {

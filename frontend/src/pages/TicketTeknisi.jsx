@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, CalendarDays, ChevronRight, FileCheck2, Loader2, MapPin, RefreshCw } from 'lucide-react';
-import { fetchData } from '../utils/api';
-
-const claimedUrl = new URL('../data/claimedTickets.json', import.meta.url).href;
-const ticketStorageKey = 'tult_tickets';
-const statusStorageKey = 'tult_ticket_status'; // status baru hasil ubahan teknisi
-const docStorageKey = 'tult_ticket_docs';      // dokumentasi pekerjaan teknisi
+import {
+  getActiveUser,
+  getCurrentUser,
+  getTicketsByTechnician,
+} from '../utils/api';
 
 function formatTanggal(value) {
   const timestamp = Date.parse(value);
@@ -37,39 +36,22 @@ export default function TicketTeknisi() {
     setErrorMessage('');
 
     try {
-      const [claimed, fetchedTickets, users] = await Promise.all([
-        fetchData(claimedUrl),
-        fetchData('tickets'),
-        fetchData('users'),
-      ]);
-
-      const activeUser = JSON.parse(localStorage.getItem('activeUser'));
+      const activeUser = getActiveUser() || (await getCurrentUser());
       setTeknisi(activeUser);
 
       // Hanya teknisi yang boleh membuka halaman ini
       if (activeUser?.role !== 'teknisi') return;
 
-      const localTickets = JSON.parse(localStorage.getItem(ticketStorageKey) || '[]');
-      const statusBaru = JSON.parse(localStorage.getItem(statusStorageKey) || '{}');
-      const dokumentasi = JSON.parse(localStorage.getItem(docStorageKey) || '{}');
-      const allTickets = [...fetchedTickets, ...localTickets];
-
-      // Ambil tiket yang diklaim teknisi ini, lalu gabungkan dengan data tiketnya
-      const list = claimed
-        .filter((c) => c.technicianId === activeUser.id)
-        .map((c) => {
-          const ticket = allTickets.find((t) => t.id === c.ticketId);
-          if (!ticket) return null;
-          const pelapor = users.find((u) => u.id === ticket.userId);
-          return {
-            ...ticket,
-            status: statusBaru[ticket.id] ?? ticket.status,
-            claimedAt: c.claimedAt,
-            pelapor: pelapor ? pelapor.name : 'Tidak diketahui',
-            sudahDidokumentasi: Boolean(dokumentasi[ticket.id]),
-          };
-        })
-        .filter(Boolean);
+      const assignedTickets = await getTicketsByTechnician(activeUser.id);
+      const list = assignedTickets.map((ticket) => ({
+        ...ticket,
+        pelapor: ticket.pelapor?.name || 'Tidak diketahui',
+        sudahDidokumentasi: Boolean(
+          ticket.catatanTeknisi ||
+            ticket.namaFileFotoPerbaikan ||
+            ticket.tanggalDokumentasi
+        ),
+      }));
 
       setTickets(list);
     } catch (error) {

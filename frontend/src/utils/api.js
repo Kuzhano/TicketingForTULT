@@ -97,39 +97,16 @@ export async function getCurrentUser() {
   return user;
 }
 
+// ---------- Users ----------
+
 export function getTechnicians() {
   return apiRequest('/users/technicians');
 }
-// ---------- Users ----------
 
 export function getUserById(id) {
   return apiRequest(`/users/${encodeURIComponent(id)}`);
 }
 
-export async function getTicketsByStatus(status) {
-  const tickets = await apiRequest(`/tickets/status/${encodeURIComponent(status)}`);
-  return Array.isArray(tickets) ? tickets.map(normalizeTicket) : [];
-}
-export async function getTicketsBySubmitter(userId) {
-  const tickets = await apiRequest(`/tickets/submitter/${encodeURIComponent(userId)}`);
-  return Array.isArray(tickets) ? tickets.map(normalizeTicket) : [];
-}
-
-export async function assignTechnician(ticketId, technicianId) {
-  const ticket = await apiRequest(`/tickets/${encodeURIComponent(ticketId)}/assign`, {
-    method: 'PATCH',
-    body: { technicianId },
-  });
-  return normalizeTicket(ticket);
-}
-
-export async function updateTicketStatusByAdmin(ticketId, payload) {
-  const ticket = await apiRequest(`/tickets/${encodeURIComponent(ticketId)}/admin-status`, {
-    method: 'PATCH',
-    body: payload,
-  });
-  return normalizeTicket(ticket);
-}
 // ---------- Tickets ----------
 
 export async function createTicket(payload) {
@@ -145,12 +122,71 @@ export async function getTickets() {
   return Array.isArray(tickets) ? tickets.map(normalizeTicket) : [];
 }
 
+export async function getTicketById(id) {
+  const ticket = await apiRequest(`/tickets/${encodeURIComponent(id)}`);
+  return normalizeTicket(ticket);
+}
+
+export async function getTicketsByStatus(status) {
+  const tickets = await apiRequest(`/tickets/status/${encodeURIComponent(status)}`);
+  return Array.isArray(tickets) ? tickets.map(normalizeTicket) : [];
+}
+
 export async function getTicketsByPeriod(year, month) {
   const tickets = await apiRequest(`/tickets/period/${year}/${month}`);
+  return Array.isArray(tickets) ? tickets.map(normalizeTicket) : [];
+}
+
+export async function getTicketsBySubmitter(userId) {
+  const tickets = await apiRequest(`/tickets/submitter/${encodeURIComponent(userId)}`);
+  return Array.isArray(tickets) ? tickets.map(normalizeTicket) : [];
+}
+
+export async function getTicketsByTechnician(technicianId) {
+  const tickets = await apiRequest(`/tickets/technician/${encodeURIComponent(technicianId)}`);
   return Array.isArray(tickets) ? tickets.map(normalizeTicket) : [];
 }
 
 export function getMonthlyTicketStats(year) {
   const query = year !== undefined && year !== null ? `?year=${year}` : '';
   return apiRequest(`/tickets/stats/monthly${query}`);
+}
+
+export async function assignTechnician(ticketId, technicianId) {
+  const ticket = await apiRequest(`/tickets/${encodeURIComponent(ticketId)}/assign`, {
+    method: 'PATCH',
+    body: { technicianId },
+  });
+  return normalizeTicket(ticket);
+}
+
+export async function updateTicketStatusByTechnician(ticketId, payload) {
+  const ticket = await apiRequest(`/tickets/${encodeURIComponent(ticketId)}/technician-status`, {
+    method: 'PATCH',
+    body: payload,
+  });
+  return normalizeTicket(ticket);
+}
+
+export async function updateTicketStatusByAdmin(ticketId, payload) {
+  const ticket = await apiRequest(`/tickets/${encodeURIComponent(ticketId)}/admin-status`, {
+    method: 'PATCH',
+    body: payload,
+  });
+  return normalizeTicket(ticket);
+}
+
+// ---------- Kompatibilitas helper lama ----------
+
+export async function fetchData(resourceName) {
+  if (resourceName === 'tickets') return getTickets();
+  if (resourceName === 'technicians') return getTechnicians();
+  return apiRequest(resourceName);
+}
+
+export async function postData(resourceName, data) {
+  if (resourceName !== 'tickets') {
+    throw new Error(`POST tidak didukung untuk data ${resourceName}.`);
+  }
+  return createTicket(data);
 }

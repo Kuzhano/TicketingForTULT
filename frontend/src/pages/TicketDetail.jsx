@@ -1,10 +1,13 @@
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { CalendarDays, Image as ImageIcon } from 'lucide-react';
 
-import { fetchData } from '../utils/api';
-import useTickets from '../hooks/useTickets';
+import {
+  getActiveUser,
+  getCurrentUser,
+  getTicketById,
+} from '../utils/api';
 import StatusBadge from '../components/StatusBadge';
 import LoadingError from '../components/LoadingError';
 
@@ -61,11 +64,10 @@ export default function TicketDetail() {
   const { id } = useParams();
   const location = useLocation();
 
-  const { tickets, loading, error, reload } = useTickets();
-
-  const [currentUser, setCurrentUser] = useState(null);
-  const [loadingUser, setLoadingUser] = useState(true);
-  const [errorUser, setErrorUser] = useState('');
+  const [tiket, setTiket] = useState(null);
+  const [currentUser, setCurrentUser] = useState(() => getActiveUser());
+  const [sedangMemuat, setSedangMemuat] = useState(true);
+  const [pesanError, setPesanError] = useState('');
   const [lihatFoto, setLihatFoto] = useState(false);
 
   const dariTeknisi = location.state?.from === 'teknisi';
@@ -74,67 +76,39 @@ export default function TicketDetail() {
     ? '/teknisi'
     : '/history';
 
-  useEffect(() => {
-    let aktif = true;
+  const loadDetail = useCallback(async () => {
+    setSedangMemuat(true);
+    setPesanError('');
 
-    async function ambilPengguna() {
-      setLoadingUser(true);
-      setErrorUser('');
-
-      try {
-        const users = await fetchData('users');
-
-        if (!Array.isArray(users)) {
-          throw new Error('Format data pengguna tidak valid.');
-        }
-
-        const savedUserValue = localStorage.getItem('activeUser');
-
-        const savedUser = savedUserValue
-          ? JSON.parse(savedUserValue)
-          : null;
-
-        const pengguna =
-          savedUser ||
-          users.find((user) => user.role === 'mahasiswa') ||
-          users[0];
-
-        if (!pengguna?.id) {
-          throw new Error('Data pengguna aktif tidak ditemukan.');
-        }
-
-        if (aktif) {
-          setCurrentUser(pengguna);
-        }
-      } catch (err) {
-        if (aktif) {
-          setErrorUser(
-            err instanceof Error
-              ? err.message
-              : 'Gagal mengambil data pengguna.'
-          );
-        }
-      } finally {
-        if (aktif) {
-          setLoadingUser(false);
-        }
+    try {
+      const [user, fetchedTicket] = await Promise.all([
+        Promise.resolve(getActiveUser()).then((u) => u || getCurrentUser()),
+        getTicketById(id),
+      ]);
+      setCurrentUser(user);
+      setTiket(fetchedTicket);
+    } catch (err) {
+      if (err?.status === 404) {
+        setTiket(null);
+      } else {
+        setPesanError(
+          err instanceof Error
+            ? err.message
+            : 'Gagal memuat detail tiket.'
+        );
       }
+    } finally {
+      setSedangMemuat(false);
     }
+  }, [id]);
 
-    ambilPengguna();
-
-    return () => {
-      aktif = false;
-    };
-  }, []);
+  useEffect(() => {
+    loadDetail();
+  }, [loadDetail]);
 
   useEffect(() => {
     setLihatFoto(false);
   }, [id]);
-
-  const tiket = tickets.find(
-    (item) => String(item.id) === String(id)
-  );
 
   const bolehMelihat =
     currentUser?.role !== 'mahasiswa' ||
@@ -146,9 +120,6 @@ export default function TicketDetail() {
       : null;
 
   const gambar = ambilGambar(tiketDitampilkan);
-
-  const sedangMemuat = loading || loadingUser;
-  const pesanError = error || errorUser;
 
   return (
     <section className="max-w-3xl mx-auto">
@@ -165,13 +136,7 @@ export default function TicketDetail() {
       <LoadingError
         loading={sedangMemuat}
         error={pesanError}
-        onRetry={() => {
-          if (errorUser) {
-            window.location.reload();
-          } else {
-            reload();
-          }
-        }}
+        onRetry={loadDetail}
       />
 
       {!sedangMemuat && !pesanError && !tiketDitampilkan && (

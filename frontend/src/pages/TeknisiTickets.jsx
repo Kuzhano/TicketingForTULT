@@ -139,7 +139,7 @@ export default function TeknisiTickets() {
     setTiketDipilih(null);
   }
 
-  function konfirmasiStatus() {
+  async function konfirmasiStatus() {
     if (!tiketDipilih) return;
 
     const tiketTerbaru = tickets.find(
@@ -154,7 +154,7 @@ export default function TeknisiTickets() {
       return;
     }
 
-    const berhasil = ubahStatus(tiketTerbaru.id, statusBaru);
+    const berhasil = await ubahStatus(tiketTerbaru.id, statusBaru);
 
     if (berhasil) {
       setPesan(

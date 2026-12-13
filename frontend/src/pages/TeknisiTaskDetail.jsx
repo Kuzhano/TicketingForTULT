@@ -8,15 +8,13 @@ import {
   MapPin,
   Paperclip,
   RefreshCw,
-  RotateCcw,
 } from 'lucide-react';
-import { fetchData } from '../utils/api';
-
-const claimedUrl = new URL('../data/claimedTickets.json', import.meta.url).href;
-const ticketStorageKey = 'tult_tickets';
-const statusStorageKey = 'tult_ticket_status';
-const rejectionReasonStorageKey = 'tult_ticket_rejection_reasons';
-const docStorageKey = 'tult_ticket_docs';
+import {
+  getActiveUser,
+  getCurrentUser,
+  getTicketById,
+  updateTicketStatusByTechnician,
+} from '../utils/api';
 
 function formatTanggal(value) {
   const timestamp = Date.parse(value);
@@ -36,14 +34,6 @@ function getStatusStyle(status) {
   return 'bg-amber-100 text-amber-800 ring-amber-200';
 }
 
-// Baca dan simpan data kecil di localStorage
-function bacaStorage(key) {
-  return JSON.parse(localStorage.getItem(key) || '{}');
-}
-function simpanStorage(key, nilai) {
-  localStorage.setItem(key, JSON.stringify(nilai));
-}
-
 export default function TeknisiTaskDetail() {
   const { id } = useParams();
   const [ticket, setTicket] = useState(null);
@@ -51,6 +41,8 @@ export default function TeknisiTaskDetail() {
   const [catatan, setCatatan] = useState('');
   const [foto, setFoto] = useState(null);
   const [pesan, setPesan] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [isUpdating, setIsUpdating] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
   const [notFound, setNotFound] = useState(false);
@@ -61,41 +53,46 @@ export default function TeknisiTaskDetail() {
     setNotFound(false);
 
     try {
-      const [claimed, fetchedTickets, users] = await Promise.all([
-        fetchData(claimedUrl),
-        fetchData('tickets'),
-        fetchData('users'),
+      const [activeUser, found] = await Promise.all([
+        Promise.resolve(getActiveUser()).then((u) => u || getCurrentUser()),
+        getTicketById(id),
       ]);
 
-      const activeUser = JSON.parse(localStorage.getItem('activeUser'));
-
-      // Tiket hanya boleh dibuka teknisi yang mengklaimnya
-      const klaim = claimed.find((c) => c.ticketId === id && c.technicianId === activeUser?.id);
-      const localTickets = JSON.parse(localStorage.getItem(ticketStorageKey) || '[]');
-      const found = [...fetchedTickets, ...localTickets].find((t) => t.id === id);
-      const alasanPenolakan = bacaStorage(rejectionReasonStorageKey)[id] || '';
-
-      if (activeUser?.role !== 'teknisi' || !klaim || !found) {
+      // Tiket hanya boleh dibuka teknisi yang ditugaskan
+      if (
+        activeUser?.role !== 'teknisi' ||
+        !found ||
+        found.technicianId !== activeUser.id
+      ) {
         setNotFound(true);
         return;
       }
 
-      const pelapor = users.find((u) => u.id === found.userId);
-      const docTersimpan = bacaStorage(docStorageKey)[id] || null;
+      const docTersimpan =
+        found.catatanTeknisi ||
+        found.namaFileFotoPerbaikan ||
+        found.tanggalDokumentasi
+          ? {
+              catatan: found.catatanTeknisi || '',
+              namaFileFoto: found.namaFileFotoPerbaikan || '',
+              tanggal: found.tanggalDokumentasi || null,
+            }
+          : null;
 
       setTicket({
         ...found,
-        status: bacaStorage(statusStorageKey)[id] ?? found.status,
-        alasanPenolakan,
-        claimedAt: klaim.claimedAt,
-        pelapor: pelapor ? pelapor.name : 'Tidak diketahui',
+        pelapor: found.pelapor?.name || 'Tidak diketahui',
       });
       setDokumentasi(docTersimpan);
       setCatatan(docTersimpan?.catatan || '');
     } catch (error) {
-      setErrorMessage(
-        error instanceof Error ? error.message : 'Terjadi kesalahan saat memuat tugas.'
-      );
+      if (error?.status === 404) {
+        setNotFound(true);
+      } else {
+        setErrorMessage(
+          error instanceof Error ? error.message : 'Terjadi kesalahan saat memuat tugas.'
+        );
+      }
     } finally {
       setIsLoading(false);
     }
@@ -105,9 +102,10 @@ export default function TeknisiTaskDetail() {
     loadTicket();
   }, [loadTicket]);
 
-  // Simpan catatan dan nama file foto sebagai dokumentasi
+  // Simpan catatan dan nama file foto sementara sebelum menandai selesai
   const simpanDokumentasi = (e) => {
     e.preventDefault();
+    setActionError('');
 
     const dokumentasiBaru = {
       catatan: catatan.trim(),
@@ -115,30 +113,42 @@ export default function TeknisiTaskDetail() {
       tanggal: new Date().toISOString().slice(0, 10),
     };
 
-    const semuaDokumentasi = bacaStorage(docStorageKey);
-    semuaDokumentasi[id] = dokumentasiBaru;
-    simpanStorage(docStorageKey, semuaDokumentasi);
-
     setDokumentasi(dokumentasiBaru);
-    setPesan('Dokumentasi berhasil disimpan.');
+    setPesan('Dokumentasi berhasil disiapkan. Klik "Tandai Selesai" untuk mengirim.');
   };
 
-  // Ubah status tiket, lalu simpan supaya tidak hilang saat halaman dimuat ulang
-  const ubahStatus = (statusBaru) => {
-    const semuaStatus = bacaStorage(statusStorageKey);
-    semuaStatus[id] = statusBaru;
-    simpanStorage(statusStorageKey, semuaStatus);
+  // Kirim status Selesai beserta dokumentasi ke backend
+  const ubahStatus = async (statusBaru) => {
+    setIsUpdating(true);
+    setActionError('');
+    setPesan('');
 
-    const semuaAlasan = bacaStorage(rejectionReasonStorageKey);
-    if (statusBaru === 'Selesai') delete semuaAlasan[id];
-    simpanStorage(rejectionReasonStorageKey, semuaAlasan);
+    try {
+      const updated = await updateTicketStatusByTechnician(id, {
+        status: statusBaru,
+        ...(dokumentasi?.catatan ? { catatanTeknisi: dokumentasi.catatan } : {}),
+        ...(dokumentasi?.namaFileFoto
+          ? { namaFileFotoPerbaikan: dokumentasi.namaFileFoto }
+          : {}),
+      });
 
-    setTicket((prev) => ({
-      ...prev,
-      status: statusBaru,
-      alasanPenolakan: statusBaru === 'Selesai' ? '' : prev.alasanPenolakan,
-    }));
-    setPesan(`Status diubah menjadi ${statusBaru}.`);
+      setTicket({
+        ...updated,
+        pelapor: updated.pelapor?.name || ticket?.pelapor || 'Tidak diketahui',
+      });
+      setDokumentasi({
+        catatan: updated.catatanTeknisi || '',
+        namaFileFoto: updated.namaFileFotoPerbaikan || '',
+        tanggal: updated.tanggalDokumentasi || null,
+      });
+      setPesan(`Status diubah menjadi ${updated.status}.`);
+    } catch (error) {
+      setActionError(
+        error instanceof Error ? error.message : 'Gagal mengubah status tiket.'
+      );
+    } finally {
+      setIsUpdating(false);
+    }
   };
 
   if (isLoading) {
@@ -228,6 +238,12 @@ export default function TeknisiTaskDetail() {
         </p>
       )}
 
+      {actionError && (
+        <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {actionError}
+        </p>
+      )}
+
       {/* Dokumentasi */}
       <form onSubmit={simpanDokumentasi} className="space-y-4 rounded-xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
         <h2 className="text-lg font-bold text-gray-800">Dokumentasi Pekerjaan</h2>
@@ -294,11 +310,11 @@ export default function TeknisiTaskDetail() {
             <button
               type="button"
               onClick={() => ubahStatus('Selesai')}
-              disabled={!dokumentasi}
+              disabled={!dokumentasi || isUpdating}
               className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-emerald-300"
             >
               <CheckCircle2 size={16} />
-              Tandai Selesai
+              {isUpdating ? 'Menyimpan...' : 'Tandai Selesai'}
             </button>
             {!dokumentasi && (
               <p className="mt-2 text-xs text-gray-500">
@@ -307,14 +323,9 @@ export default function TeknisiTaskDetail() {
             )}
           </>
         ) : (
-          <button
-            type="button"
-            onClick={() => ubahStatus('Diproses')}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50"
-          >
-            <RotateCcw size={16} />
-            Buka Kembali
-          </button>
+          <p className="rounded-lg bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">
+            Pekerjaan telah ditandai selesai dan menunggu validasi admin.
+          </p>
         )}
       </section>
     </div>
