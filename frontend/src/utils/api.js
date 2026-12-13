@@ -26,6 +26,22 @@ export function clearAuthSession() {
   localStorage.removeItem(USER_STORAGE_KEY);
 }
 
+/** Samakan field tiket dari backend agar kompatibel dengan komponen frontend. */
+export function normalizeTicket(ticket) {
+  if (!ticket || typeof ticket !== 'object') return ticket;
+  const tanggal = ticket.waktuAju
+    ? String(ticket.waktuAju).slice(0, 10)
+    : ticket.tanggal || '';
+
+  return {
+    ...ticket,
+    tanggal,
+    claimedAt: ticket.waktuKlaim ?? ticket.claimedAt ?? null,
+    namaPelapor: ticket.pelapor?.name ?? ticket.namaPelapor ?? null,
+    namaTeknisi: ticket.teknisi?.name ?? ticket.namaTeknisi ?? null,
+  };
+}
+
 async function apiRequest(path, { method = 'GET', body, auth = true } = {}) {
   const headers = {};
   if (body !== undefined) {
@@ -63,6 +79,8 @@ async function apiRequest(path, { method = 'GET', body, auth = true } = {}) {
   return data;
 }
 
+// ---------- Auth ----------
+
 export async function loginUser(username, password) {
   const result = await apiRequest('/auth/login', {
     method: 'POST',
@@ -79,6 +97,33 @@ export async function getCurrentUser() {
   return user;
 }
 
+// ---------- Users ----------
+
 export function getUserById(id) {
   return apiRequest(`/users/${encodeURIComponent(id)}`);
+}
+
+// ---------- Tickets ----------
+
+export async function createTicket(payload) {
+  const ticket = await apiRequest('/tickets', {
+    method: 'POST',
+    body: payload,
+  });
+  return normalizeTicket(ticket);
+}
+
+export async function getTickets() {
+  const tickets = await apiRequest('/tickets');
+  return Array.isArray(tickets) ? tickets.map(normalizeTicket) : [];
+}
+
+export async function getTicketsByPeriod(year, month) {
+  const tickets = await apiRequest(`/tickets/period/${year}/${month}`);
+  return Array.isArray(tickets) ? tickets.map(normalizeTicket) : [];
+}
+
+export function getMonthlyTicketStats(year) {
+  const query = year !== undefined && year !== null ? `?year=${year}` : '';
+  return apiRequest(`/tickets/stats/monthly${query}`);
 }
