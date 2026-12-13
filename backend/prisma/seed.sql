@@ -1,5 +1,5 @@
 INSERT INTO "User" ("id", "role", "name", "username", "password") VALUES
-  ('tech-001', 'teknisi'::"Role", 'Dimas Pratama', 'dimas.pratama', '$2a$12$CAiULTGkA.v22DEjQLVp4e844RQpkARLbqSshp0wIkW1f1u.ubNO2'),
+  ('tech-001', 'teknisi'::"Role", 'Dimas Pratama', 'dimas.pratama', '$2a$12$s.P5svNXmQBvd0QNM.8nU.sBVjXyrHHZAZ45GcXtL6TTrIKJZ6E3O'),
   ('tech-002', 'teknisi'::"Role", 'Rizky Maulana', 'rizky.maulana', '$2a$12$CAiULTGkA.v22DEjQLVp4e844RQpkARLbqSshp0wIkW1f1u.ubNO2'),
   ('tech-003', 'teknisi'::"Role", 'Andi Saputra', 'andi.saputra', '$2a$12$FYexvypektV0hWw.smXxve8odlEalyMah24U4d0lk3sdSiE4rp4ze'),
   ('admin-001', 'admin'::"Role", 'Nadia Putri', 'nadia.putri@example.com', '$2a$12$CdZKeCZI8M4LMorUDInAYOUoeUrQ0w8iAD47iq9mbwSVp98aMzf9G'),
