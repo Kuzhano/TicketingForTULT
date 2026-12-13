@@ -1,5 +1,14 @@
-import { Injectable } from '@nestjs/common';
-import { Prisma, TicketStatus } from '../../generated/prisma/index.js';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  Prisma,
+  TicketStatus,
+} from '../../generated/prisma/index.js';
+import type { AuthUser } from '../common/auth.decorators.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { publicUserSelect } from '../users/users.service.js';
 
@@ -9,6 +18,18 @@ export interface CreateTicketInput {
   ruangan: string;
   deskripsi: string;
   namaFileBukti?: string;
+}
+
+export interface TechnicianStatusInput {
+  status: TicketStatus;
+  catatanTeknisi?: string;
+  namaFileFotoPerbaikan?: string;
+}
+
+export interface AdminStatusInput {
+  status: TicketStatus;
+  claimedAt?: Date;
+  alasanPenolakan?: string;
 }
 
 /** Relasi yang selalu disertakan di response tiket. */
@@ -46,6 +67,19 @@ export class TicketsService {
     return this.findMany();
   }
 
+  async findById(id: string) {
+    const ticket = await this.prisma.ticket.findUnique({
+      where: { id },
+      include: ticketInclude,
+    });
+    if (!ticket) throw new NotFoundException(`Tiket "${id}" tidak ditemukan`);
+    return ticket;
+  }
+
+  findByStatus(status: TicketStatus) {
+    return this.findMany({ status });
+  }
+
   findByMonthYear(year: number, month: number) {
     return this.findMany({
       waktuAju: {
@@ -53,6 +87,13 @@ export class TicketsService {
         lt: new Date(Date.UTC(year, month, 1)),
       },
     });
+  }
+
+  findBySubmitter(userId: string, requester: AuthUser) {
+    if (requester.role === 'mahasiswa' && requester.sub !== userId) {
+      throw new ForbiddenException('Mahasiswa hanya dapat melihat tiket miliknya');
+    }
+    return this.findMany({ userId });
   }
 
   /**
@@ -98,4 +139,6 @@ export class TicketsService {
 
     return { year: year ?? null, summary, monthly: rows };
   }
+
+ 
 }

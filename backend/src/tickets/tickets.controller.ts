@@ -1,13 +1,37 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
+import { TicketStatus } from '../../generated/prisma/index.js';
 import { CurrentUser, Roles } from '../common/auth.decorators.js';
 import type { AuthUser } from '../common/auth.decorators.js';
 import {
   ensureObject,
+  optionalDate,
   optionalString,
   parseIntInRange,
   requiredString,
 } from '../common/validation.js';
 import { TicketsService } from './tickets.service.js';
+
+/** Terima status case-insensitive, mis. "menunggu" -> "Menunggu". */
+function parseStatus(raw: unknown): TicketStatus {
+  const status = Object.values(TicketStatus).find(
+    (s) => typeof raw === 'string' && s.toLowerCase() === raw.toLowerCase(),
+  );
+  if (!status) {
+    throw new BadRequestException(
+      `Status tidak valid. Pilihan: ${Object.values(TicketStatus).join(', ')}`,
+    );
+  }
+  return status;
+}
 
 @Controller('tickets')
 export class TicketsController {
@@ -42,6 +66,12 @@ export class TicketsController {
     );
   }
 
+  /** GET /tickets/status/menunggu | /tickets/status/selesai | ... */
+  @Get('status/:status')
+  findByStatus(@Param('status') status: string) {
+    return this.ticketsService.findByStatus(parseStatus(status));
+  }
+
   /** GET /tickets/period/:year/:month — tiket berdasarkan bulan & tahun waktuAju. */
   @Get('period/:year/:month')
   findByMonthYear(
@@ -53,4 +83,15 @@ export class TicketsController {
       parseIntInRange(month, 'month', 1, 12),
     );
   }
+
+  /** GET /tickets/submitter/:userId — tiket berdasarkan pelapor. */
+  @Get('submitter/:userId')
+  findBySubmitter(
+    @Param('userId') userId: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.ticketsService.findBySubmitter(userId, user);
+  }
+
+
 }

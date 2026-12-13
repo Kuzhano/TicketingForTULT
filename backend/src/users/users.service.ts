@@ -12,6 +12,13 @@ export const publicUserSelect = {
 export class UsersService {
   constructor(private readonly prisma: PrismaService) {}
 
+  findTechnicians() {
+    return this.prisma.user.findMany({
+      where: { role: 'teknisi' },
+      select: publicUserSelect,
+      orderBy: { name: 'asc' },
+    });
+  }
   async findById(id: string) {
     const user = await this.prisma.user.findUnique({
       where: { id },
