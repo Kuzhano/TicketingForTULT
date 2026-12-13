@@ -1,7 +1,15 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import ToastNotification from '../components/ToastNotification';
-import { fetchData } from '../utils/api';
+import {
+  clearAuthSession,
+  getActiveUser,
+  getCurrentUser,
+  getMonthlyTicketStats,
+  getTicketsBySubmitter,
+  getTicketsByTechnician,
+  getUserById,
+} from '../utils/api';
 import {
   Hash,
   BookOpen,
@@ -97,14 +105,10 @@ export default function Profile() {
       setIsLoading(true);
       setErrorMessage(null);
 
-      const [users, jsonTickets] = await Promise.all([
-        fetchData('users'),
-        fetchData('tickets'),
-      ]);
-
-      const savedUser = JSON.parse(localStorage.getItem('activeUser'));
-      const activeUser =
-        savedUser || users.find((u) => u.role === 'mahasiswa') || users[0];
+      const savedUser = getActiveUser();
+      const activeUser = savedUser?.id
+        ? await getUserById(savedUser.id)
+        : await getCurrentUser();
 
       if (!activeUser) {
         throw new Error('Data pengguna aktif tidak ditemukan.');
@@ -112,42 +116,43 @@ export default function Profile() {
 
       setUserData(buildRoleProfile(activeUser));
 
-      const localTickets = JSON.parse(localStorage.getItem('tult_tickets')) || [];
-      const allTickets = [...jsonTickets, ...localTickets];
-
       if (activeUser.role === 'admin') {
+        const statsData = await getMonthlyTicketStats();
+        const summary = statsData?.summary || {
+          total: 0,
+          Menunggu: 0,
+          Diproses: 0,
+          Selesai: 0,
+          Tervalidasi: 0,
+        };
         setStats({
-          col1: { label: 'Total Tiket Masuk', value: allTickets.length },
+          col1: { label: 'Total Tiket Masuk', value: summary.total },
           col2: {
             label: 'Menunggu Verifikasi',
-            value: allTickets.filter((t) => t.status === 'Menunggu').length,
+            value: summary.Menunggu,
           },
           col3: {
             label: 'Terverifikasi / Selesai',
-            value: allTickets.filter(
-              (t) =>
-                t.status === 'Diproses' ||
-                t.status === 'Selesai' ||
-                t.status === 'Tervalidasi'
-            ).length,
+            value: summary.Diproses + summary.Selesai + summary.Tervalidasi,
           },
         });
       } else if (activeUser.role === 'teknisi') {
+        const assignedTickets = await getTicketsByTechnician(activeUser.id);
         setStats({
-          col1: { label: 'Total Laporan Gedung', value: allTickets.length },
+          col1: { label: 'Total Tugas Saya', value: assignedTickets.length },
           col2: {
             label: 'Sedang Ditangani',
-            value: allTickets.filter((t) => t.status === 'Diproses').length,
+            value: assignedTickets.filter((t) => t.status === 'Diproses').length,
           },
           col3: {
             label: 'Selesai Diperbaiki',
-            value: allTickets.filter(
+            value: assignedTickets.filter(
               (t) => t.status === 'Selesai' || t.status === 'Tervalidasi'
             ).length,
           },
         });
       } else {
-        const myTickets = allTickets.filter((t) => t.userId === activeUser.id);
+        const myTickets = await getTicketsBySubmitter(activeUser.id);
         setStats({
           col1: { label: 'Total Laporan Saya', value: myTickets.length },
           col2: {
@@ -183,16 +188,14 @@ export default function Profile() {
 
   const handleConfirmLogout = () => {
     setIsLoggingOut(true);
-    setTimeout(() => {
-      localStorage.removeItem('activeUser');
-      setIsLoggingOut(false);
-      setShowModal(false);
-      setShowToast(true);
+    clearAuthSession();
+    setIsLoggingOut(false);
+    setShowModal(false);
+    setShowToast(true);
 
-      setTimeout(() => {
-        navigate('/login');
-      }, 800);
-    }, 2000);
+    setTimeout(() => {
+      navigate('/login', { replace: true });
+    }, 600);
   };
 
   return (
