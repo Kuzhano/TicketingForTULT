@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, CalendarDays, Loader2, MapPin, Paperclip, RefreshCw, Search } from 'lucide-react';
-import { fetchData } from '../utils/api';
-
-const ticketStorageKey = 'tult_tickets';
+import {
+  getActiveUser,
+  getCurrentUser,
+  getTicketsBySubmitter,
+} from '../utils/api';
 
 function formatTanggal(value) {
   const timestamp = Date.parse(`${value}T00:00:00`);
@@ -41,49 +43,18 @@ export default function TicketHistory() {
     setErrorMessage('');
 
     try {
-      const [fetchedTickets, users] = await Promise.all([
-        fetchData('tickets'),
-        fetchData('users'),
-      ]);
-      if (!Array.isArray(fetchedTickets) || !Array.isArray(users)) {
-        throw new Error('Format data tiket atau pengguna tidak valid.');
-      }
-
-      const savedTicketsValue = localStorage.getItem(ticketStorageKey);
-      const localTickets = savedTicketsValue ? JSON.parse(savedTicketsValue) : [];
-      if (!Array.isArray(localTickets)) {
-        throw new Error('Format tiket tersimpan di browser tidak valid.');
-      }
-
-      const savedUserValue = localStorage.getItem('activeUser');
-      const savedUser = savedUserValue ? JSON.parse(savedUserValue) : null;
-      const currentUser =
-        savedUser || users.find((user) => user.role === 'mahasiswa') || users[0];
+      const currentUser = getActiveUser() || (await getCurrentUser());
       if (!currentUser?.id) {
         throw new Error('Data pengguna aktif tidak ditemukan.');
       }
 
-      const allTickets = [
-        ...new Map(
-          [...fetchedTickets, ...localTickets].map((ticket) => [ticket.id, ticket])
-        ).values(),
-      ];
-      const ticketStatuses = JSON.parse(localStorage.getItem('tult_ticket_status') || '{}');
-      const legacyTicketStatuses = JSON.parse(localStorage.getItem('statusTiket') || '{}');
+      if (currentUser.role !== 'mahasiswa') {
+        setTickets([]);
+        return;
+      }
 
-      setTickets(
-        allTickets
-          .map((ticket) => ({
-            ...ticket,
-            status:
-              ticketStatuses[String(ticket.id)] ||
-              legacyTicketStatuses[String(ticket.id)] ||
-              ticket.status,
-          }))
-          .filter(
-            (ticket) => ticket.userId === currentUser.id && currentUser.role === 'mahasiswa'
-          )
-      );
+      const myTickets = await getTicketsBySubmitter(currentUser.id);
+      setTickets(myTickets);
     } catch (error) {
       setErrorMessage(
         error instanceof Error ? error.message : 'Terjadi kesalahan saat memuat riwayat tiket.'

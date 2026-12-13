@@ -1,44 +1,51 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Loader2, MapPin } from 'lucide-react';
-import { fetchData } from '../utils/api';
-
-const claimedUrl = new URL('../data/claimedTickets.json', import.meta.url).href;
+import {
+  assignTechnician,
+  getActiveUser,
+  getCurrentUser,
+  getTechnicians,
+  getTicketsByStatus,
+  updateTicketStatusByAdmin,
+} from '../utils/api';
 
 export default function AdminPenugasan() {
-  const [admin, setAdmin] = useState(null);
+  const [admin, setAdmin] = useState(() => getActiveUser());
   const [tickets, setTickets] = useState([]);
-  const [penugasan, setPenugasan] = useState([]);
   const [teknisi, setTeknisi] = useState([]);
   const [pilihan, setPilihan] = useState({}); // teknisi yang dipilih tiap tiket
   const [pesan, setPesan] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [submittingId, setSubmittingId] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
 
   useEffect(() => {
     async function ambilData() {
       try {
-        const [claimed, dataTiket, users] = await Promise.all([
-          fetchData(claimedUrl),
-          fetchData('tickets'),
-          fetchData('users'),
+        const currentUser = getActiveUser() || (await getCurrentUser());
+        setAdmin(currentUser);
+        if (currentUser?.role !== 'admin') return;
+
+        const [menunggu, diproses, daftarTeknisi] = await Promise.all([
+          getTicketsByStatus('Menunggu'),
+          getTicketsByStatus('Diproses'),
+          getTechnicians(),
         ]);
 
-        const tiketBaru = JSON.parse(localStorage.getItem('tult_tickets') || '[]');
-        const statusBaru = JSON.parse(localStorage.getItem('tult_ticket_status') || '{}');
-        const dariAdmin = Object.values(JSON.parse(localStorage.getItem('tult_assignments') || '{}'));
-
-        setAdmin(JSON.parse(localStorage.getItem('activeUser')));
-        setTeknisi(users.filter((u) => u.role === 'teknisi'));
-        setPenugasan([...claimed.filter((c) => !dariAdmin.some((d) => d.ticketId === c.ticketId)), ...dariAdmin]);
+        setTeknisi(daftarTeknisi);
         setTickets(
-          [...dataTiket, ...tiketBaru]
-            .map((t) => ({ ...t, status: statusBaru[t.id] ?? t.status }))
-            .filter((t) => t.status !== 'Selesai') // tiket selesai tidak perlu ditugaskan
-            .sort((a, b) => b.tanggal.localeCompare(a.tanggal))
+          [...menunggu, ...diproses].sort((a, b) =>
+            String(b.waktuAju || b.tanggal || '').localeCompare(
+              String(a.waktuAju || a.tanggal || '')
+            )
+          )
         );
       } catch (err) {
-        setError('Gagal memuat data. Pastikan file JSON ada di folder src/data.');
+        setError(
+          err instanceof Error ? err.message : 'Gagal memuat data penugasan.'
+        );
       } finally {
         setIsLoading(false);
       }
@@ -46,30 +53,40 @@ export default function AdminPenugasan() {
     ambilData();
   }, []);
 
-  const namaTeknisi = (ticketId) => {
-    const p = penugasan.find((item) => item.ticketId === ticketId);
-    return p ? teknisi.find((t) => t.id === p.technicianId)?.name : null;
-  };
-
-  const tugaskan = (ticket) => {
+  const tugaskan = async (ticket) => {
     const technicianId = pilihan[ticket.id];
+    if (!technicianId) return;
 
-    // Simpan penugasan
-    const tersimpan = JSON.parse(localStorage.getItem('tult_assignments') || '{}');
-    tersimpan[ticket.id] = { ticketId: ticket.id, technicianId, claimedAt: new Date().toISOString() };
-    localStorage.setItem('tult_assignments', JSON.stringify(tersimpan));
+    setSubmittingId(ticket.id);
+    setActionError('');
+    setPesan('');
 
-    // Tiket yang sudah ditugaskan otomatis berstatus Diproses
-    const status = JSON.parse(localStorage.getItem('tult_ticket_status') || '{}');
-    status[ticket.id] = 'Diproses';
-    localStorage.setItem('tult_ticket_status', JSON.stringify(status));
+    try {
+      let updated = await assignTechnician(ticket.id, technicianId);
 
-    setPenugasan((prev) => [
-      ...prev.filter((p) => p.ticketId !== ticket.id),
-      tersimpan[ticket.id],
-    ]);
-    setTickets((prev) => prev.map((t) => (t.id === ticket.id ? { ...t, status: 'Diproses' } : t)));
-    setPesan(`Tiket ${ticket.id} ditugaskan kepada ${teknisi.find((t) => t.id === technicianId).name}.`);
+      // Tiket Menunggu yang baru ditugaskan langsung diubah ke Diproses dengan claimedAt
+      if (ticket.status === 'Menunggu') {
+        updated = await updateTicketStatusByAdmin(ticket.id, {
+          status: 'Diproses',
+          claimedAt: new Date().toISOString(),
+        });
+      }
+
+      setTickets((prev) =>
+        prev.map((t) => (t.id === ticket.id ? updated : t))
+      );
+      const techName =
+        updated.teknisi?.name ||
+        teknisi.find((t) => t.id === technicianId)?.name ||
+        technicianId;
+      setPesan(`Tiket ${ticket.id} ditugaskan kepada ${techName}.`);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Gagal menugaskan teknisi.'
+      );
+    } finally {
+      setSubmittingId(null);
+    }
   };
 
   if (isLoading) {
@@ -103,9 +120,16 @@ export default function AdminPenugasan() {
         </p>
       )}
 
+      {actionError && (
+        <p role="alert" className="mb-5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {actionError}
+        </p>
+      )}
+
       <ul className="space-y-4">
         {tickets.map((ticket) => {
-          const nama = namaTeknisi(ticket.id);
+          const nama = ticket.teknisi?.name || null;
+          const isBusy = submittingId === ticket.id;
           return (
             <li key={ticket.id} className="rounded-xl border border-gray-200 bg-white p-5">
               <div className="mb-2 flex items-center gap-2">
@@ -136,10 +160,10 @@ export default function AdminPenugasan() {
                 <button
                   type="button"
                   onClick={() => tugaskan(ticket)}
-                  disabled={!pilihan[ticket.id]}
+                  disabled={!pilihan[ticket.id] || isBusy}
                   className="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:bg-red-300"
                 >
-                  {nama ? 'Ganti Teknisi' : 'Tugaskan'}
+                  {isBusy ? 'Menyimpan...' : nama ? 'Ganti Teknisi' : 'Tugaskan'}
                 </button>
               </div>
             </li>
