@@ -1,0 +1,101 @@
+import { Injectable } from '@nestjs/common';
+import { Prisma, TicketStatus } from '../../generated/prisma/index.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { publicUserSelect } from '../users/users.service.js';
+
+export interface CreateTicketInput {
+  judul: string;
+  lantai: string;
+  ruangan: string;
+  deskripsi: string;
+  namaFileBukti?: string;
+}
+
+/** Relasi yang selalu disertakan di response tiket. */
+const ticketInclude = {
+  pelapor: { select: publicUserSelect },
+  teknisi: { select: publicUserSelect },
+} satisfies Prisma.TicketInclude;
+
+const STATUSES = Object.values(TicketStatus);
+
+@Injectable()
+export class TicketsService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  // ---------- CREATE ----------
+
+  create(userId: string, input: CreateTicketInput) {
+    return this.prisma.ticket.create({
+      data: { ...input, userId },
+      include: ticketInclude,
+    });
+  }
+
+  // ---------- READ ----------
+
+  private findMany(where: Prisma.TicketWhereInput = {}) {
+    return this.prisma.ticket.findMany({
+      where,
+      include: ticketInclude,
+      orderBy: { waktuAju: 'desc' },
+    });
+  }
+
+  findAll() {
+    return this.findMany();
+  }
+
+  findByMonthYear(year: number, month: number) {
+    return this.findMany({
+      waktuAju: {
+        gte: new Date(Date.UTC(year, month - 1, 1)),
+        lt: new Date(Date.UTC(year, month, 1)),
+      },
+    });
+  }
+
+  /**
+   * Jumlah tiket total & per status, dikelompokkan per bulan (berdasarkan waktuAju).
+   * Jika `year` diisi, hanya bulan pada tahun tersebut.
+   */
+  async countByMonth(year?: number) {
+    const yearFilter =
+      year === undefined
+        ? Prisma.empty
+        : Prisma.sql`WHERE EXTRACT(YEAR FROM "waktuAju") = ${year}`;
+
+    const rows = await this.prisma.$queryRaw<
+      {
+        year: number;
+        month: number;
+        total: number;
+        Menunggu: number;
+        Diproses: number;
+        Selesai: number;
+        Tervalidasi: number;
+      }[]
+    >`
+      SELECT
+        EXTRACT(YEAR FROM "waktuAju")::int  AS "year",
+        EXTRACT(MONTH FROM "waktuAju")::int AS "month",
+        COUNT(*)::int AS "total",
+        COUNT(*) FILTER (WHERE "status" = 'Menunggu')::int    AS "Menunggu",
+        COUNT(*) FILTER (WHERE "status" = 'Diproses')::int    AS "Diproses",
+        COUNT(*) FILTER (WHERE "status" = 'Selesai')::int     AS "Selesai",
+        COUNT(*) FILTER (WHERE "status" = 'Tervalidasi')::int AS "Tervalidasi"
+      FROM "Ticket"
+      ${yearFilter}
+      GROUP BY 1, 2
+      ORDER BY 1, 2
+    `;
+
+    const summary = { total: 0, Menunggu: 0, Diproses: 0, Selesai: 0, Tervalidasi: 0 };
+    for (const row of rows) {
+      summary.total += row.total;
+      for (const status of STATUSES) summary[status] += row[status];
+    }
+
+    return { year: year ?? null, summary, monthly: rows };
+  }
+}
