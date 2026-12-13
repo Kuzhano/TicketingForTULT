@@ -9,9 +9,14 @@ import {
   RefreshCw,
   Wrench,
 } from 'lucide-react';
-import { fetchData } from '../utils/api';
+import {
+  getActiveUser,
+  getCurrentUser,
+  getMonthlyTicketStats,
+  getTickets,
+  getTicketsByPeriod,
+} from '../utils/api';
 
-const ticketStorageKey = 'tult_tickets';
 const recentTicketLimit = 10;
 const monthNames = Array.from({ length: 12 }, (_, index) =>
   new Intl.DateTimeFormat('id-ID', { month: 'long' }).format(new Date(2026, index, 1))
@@ -75,55 +80,94 @@ const statusGroups = [
   },
 ];
 
-function getTicketDateParts(date) {
-  const match = /^(\d{4})-(\d{2})-\d{2}$/.exec(date ?? '');
-  if (!match) return null;
-
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  if (month < 1 || month > 12) return null;
-
-  return { year, month: month - 1 };
-}
-
-function AdminDashboard({ tickets }) {
-  const ticketDates = useMemo(
-    () => tickets.map((ticket) => ({ ticket, date: getTicketDateParts(ticket.tanggal) })),
-    [tickets]
-  );
-  const availableYears = [
-    ...new Set(ticketDates.flatMap(({ date }) => (date ? [date.year] : []))),
-  ].sort((a, b) => b - a);
-  const latestTicketDate = ticketDates
-    .filter(({ date }) => date)
-    .map(({ date }) => date)
-    .sort((a, b) => b.year - a.year || b.month - a.month)[0];
+function AdminDashboard() {
+  const [monthlyRows, setMonthlyRows] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState('');
   const [selectedYear, setSelectedYear] = useState(null);
   const [selectedMonth, setSelectedMonth] = useState(null);
-  const displayedYear = selectedYear ?? availableYears[0] ?? new Date().getFullYear();
-  const displayedMonth = selectedMonth ?? latestTicketDate?.month ?? new Date().getMonth();
+
+  const loadStats = useCallback(async () => {
+    setIsLoading(true);
+    setErrorMessage('');
+    try {
+      const data = await getMonthlyTicketStats();
+      setMonthlyRows(Array.isArray(data?.monthly) ? data.monthly : []);
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error ? error.message : 'Gagal memuat statistik tiket.'
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadStats();
+  }, [loadStats]);
+
+  const availableYears = useMemo(
+    () => [...new Set(monthlyRows.map((row) => row.year))].sort((a, b) => b - a),
+    [monthlyRows]
+  );
+
+  const latestRow = useMemo(
+    () =>
+      [...monthlyRows].sort((a, b) => b.year - a.year || b.month - a.month)[0] ||
+      null,
+    [monthlyRows]
+  );
+
+  const displayedYear =
+    selectedYear ?? availableYears[0] ?? new Date().getFullYear();
+  const displayedMonth =
+    selectedMonth ??
+    (latestRow ? latestRow.month - 1 : new Date().getMonth());
 
   const monthlyData = useMemo(
     () =>
       Array.from({ length: 12 }, (_, month) => {
-        const monthTickets = ticketDates.filter(
-          ({ date }) => date?.year === displayedYear && date.month === month
+        const row = monthlyRows.find(
+          (item) => item.year === displayedYear && item.month === month + 1
         );
-        const counts = statusGroups.map(
-          ({ key }) => monthTickets.filter(({ ticket }) => ticket.status === key).length
-        );
-
-        return { month, counts, total: counts.reduce((sum, count) => sum + count, 0) };
+        const counts = statusGroups.map(({ key }) => row?.[key] ?? 0);
+        return { month, counts, total: row?.total ?? 0 };
       }),
-    [displayedYear, ticketDates]
+    [displayedYear, monthlyRows]
   );
 
-  const selectedTickets = ticketDates.filter(
-    ({ date }) => date?.year === displayedYear && date.month === displayedMonth
-  );
-  const selectedCounts = statusGroups.map(
-    ({ key }) => selectedTickets.filter(({ ticket }) => ticket.status === key).length
-  );
+  const selectedRow = monthlyData[displayedMonth] || {
+    counts: statusGroups.map(() => 0),
+    total: 0,
+  };
+  const selectedCounts = selectedRow.counts;
+  const selectedTotal = selectedRow.total;
+
+  if (isLoading) {
+    return (
+      <div className="mx-auto w-full max-w-7xl rounded-xl border border-gray-200 bg-white p-8 text-center text-sm text-gray-600">
+        <RefreshCw size={22} className="mx-auto mb-3 animate-spin text-red-600" />
+        Memuat ringkasan tiket...
+      </div>
+    );
+  }
+
+  if (errorMessage) {
+    return (
+      <div className="mx-auto w-full max-w-7xl rounded-xl border border-red-200 bg-white p-8 text-center">
+        <AlertTriangle size={24} className="mx-auto mb-3 text-red-600" />
+        <p role="alert" className="mb-4 text-sm text-gray-700">{errorMessage}</p>
+        <button
+          type="button"
+          onClick={loadStats}
+          className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700"
+        >
+          <RefreshCw size={16} />
+          Coba Lagi
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto w-full max-w-7xl space-y-8">
@@ -170,7 +214,7 @@ function AdminDashboard({ tickets }) {
           <h2 className="text-lg font-bold text-gray-900">
             Rekap {monthNames[displayedMonth]} {displayedYear}
           </h2>
-          <span className="text-sm text-gray-500">{selectedTickets.length} tiket masuk</span>
+          <span className="text-sm text-gray-500">{selectedTotal} tiket masuk</span>
         </div>
 
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
@@ -249,7 +293,7 @@ function AdminDashboard({ tickets }) {
           </table>
         </div>
 
-        {selectedTickets.length === 0 && (
+        {selectedTotal === 0 && (
           <p className="border-t border-gray-100 px-5 py-4 text-sm text-gray-500">
             Belum ada tiket pada {monthNames[displayedMonth]} {displayedYear}.
           </p>
@@ -261,7 +305,8 @@ function AdminDashboard({ tickets }) {
 
 export default function Dashboard() {
   const [tickets, setTickets] = useState([]);
-  const [activeUser, setActiveUser] = useState(null);
+  const [periodTickets, setPeriodTickets] = useState([]);
+  const [activeUser, setActiveUser] = useState(() => getActiveUser());
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
   const [period, setPeriod] = useState('latest');
@@ -273,46 +318,18 @@ export default function Dashboard() {
     setErrorMessage('');
 
     try {
-      const [fetchedTickets, users] = await Promise.all([
-        fetchData('tickets'),
-        fetchData('users'),
-      ]);
-
-      if (!Array.isArray(fetchedTickets) || !Array.isArray(users)) {
-        throw new Error('Format data tiket atau pengguna tidak valid.');
-      }
-
-      const localTicketsValue = localStorage.getItem(ticketStorageKey);
-      const localTickets = localTicketsValue ? JSON.parse(localTicketsValue) : [];
-      if (!Array.isArray(localTickets)) {
-        throw new Error('Format tiket tersimpan di browser tidak valid.');
-      }
-      const ticketStatuses = JSON.parse(localStorage.getItem('tult_ticket_status') || '{}');
-      const legacyTicketStatuses = JSON.parse(localStorage.getItem('statusTiket') || '{}');
-
-      const savedUserValue = localStorage.getItem('activeUser');
-      const savedUser = savedUserValue ? JSON.parse(savedUserValue) : null;
-      const user =
-        savedUser || users.find((item) => item.role === 'mahasiswa') || users[0];
-      if (!user) {
-        throw new Error('Data pengguna aktif tidak ditemukan.');
-      }
-
-      const uniqueTickets = [
-        ...new Map(
-          [...fetchedTickets, ...localTickets].map((ticket) => [ticket.id, ticket])
-        ).values(),
-      ].map((ticket) => ({
-        ...ticket,
-        status:
-          ticketStatuses[String(ticket.id)] ||
-          legacyTicketStatuses[String(ticket.id)] ||
-          ticket.status,
-      }));
-
-      setTickets(uniqueTickets);
+      const user = getActiveUser() || (await getCurrentUser());
       setActiveUser(user);
-      const latestTicket = uniqueTickets
+
+      if (user?.role === 'admin') {
+        setIsLoading(false);
+        return;
+      }
+
+      const fetchedTickets = await getTickets();
+      setTickets(fetchedTickets);
+
+      const latestTicket = fetchedTickets
         .filter((ticket) => getTicketDate(ticket) !== null)
         .sort((a, b) => getTicketDate(b) - getTicketDate(a))[0];
       if (latestTicket) {
@@ -332,19 +349,49 @@ export default function Dashboard() {
     loadDashboardData();
 
     const handleRoleChange = () => {
-      try {
-        const savedUserValue = localStorage.getItem('activeUser');
-        setActiveUser(savedUserValue ? JSON.parse(savedUserValue) : null);
-      } catch (error) {
-        setErrorMessage(
-          error instanceof Error ? error.message : 'Gagal memuat pengguna aktif.'
-        );
-      }
+      setActiveUser(getActiveUser());
+      loadDashboardData();
     };
 
     window.addEventListener('userRoleChanged', handleRoleChange);
     return () => window.removeEventListener('userRoleChanged', handleRoleChange);
   }, [loadDashboardData]);
+
+  useEffect(() => {
+    if (
+      activeUser?.role === 'admin' ||
+      period !== 'month' ||
+      selectedYear === null ||
+      selectedMonth === null
+    ) {
+      return;
+    }
+
+    let active = true;
+    const loadPeriodTickets = async () => {
+      setIsLoading(true);
+      setErrorMessage('');
+      try {
+        const fetched = await getTicketsByPeriod(selectedYear, selectedMonth + 1);
+        if (active) setPeriodTickets(fetched);
+      } catch (error) {
+        if (active) {
+          setErrorMessage(
+            error instanceof Error
+              ? error.message
+              : 'Terjadi kesalahan saat memuat tiket periode tersebut.'
+          );
+        }
+      } finally {
+        if (active) setIsLoading(false);
+      }
+    };
+
+    loadPeriodTickets();
+    return () => {
+      active = false;
+    };
+  }, [activeUser?.role, period, selectedMonth, selectedYear]);
 
   const availableYears = useMemo(
     () => [...new Set(
@@ -356,22 +403,18 @@ export default function Dashboard() {
   );
 
   const visibleTickets = useMemo(() => {
-    const datedTickets = tickets
+    const source = period === 'month' ? periodTickets : tickets;
+    const datedTickets = source
       .filter((ticket) => getTicketDate(ticket) !== null)
       .sort((a, b) => getTicketDate(b) - getTicketDate(a));
 
-    if (period === 'month') {
-      return datedTickets.filter((ticket) => {
-        const [year, month] = ticket.tanggal.split('-').map(Number);
-        return year === selectedYear && month === selectedMonth + 1;
-      });
-    }
-
-    return datedTickets.slice(0, recentTicketLimit);
-  }, [period, selectedMonth, selectedYear, tickets]);
+    return period === 'month'
+      ? datedTickets
+      : datedTickets.slice(0, recentTicketLimit);
+  }, [period, periodTickets, tickets]);
 
   if (activeUser?.role === 'admin') {
-    return <AdminDashboard tickets={tickets} />;
+    return <AdminDashboard />;
   }
 
   return (

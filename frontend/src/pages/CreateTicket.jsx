@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, Loader2, RefreshCw } from 'lucide-react';
 import ToastNotification from '../components/ToastNotification';
-import { fetchData, postData } from '../utils/api';
+import { createTicket, getActiveUser, getCurrentUser } from '../utils/api';
 
 function bacaFoto(file) {
   return new Promise((resolve, reject) => {
@@ -94,18 +94,7 @@ export default function CreateTicket() {
     setLoadError('');
 
     try {
-      const [users, fetchedTickets] = await Promise.all([
-        fetchData('users'),
-        fetchData('tickets'),
-      ]);
-
-      if (!Array.isArray(users) || !Array.isArray(fetchedTickets)) {
-        throw new Error('Format data pengguna atau tiket tidak valid.');
-      }
-
-      const savedUser = JSON.parse(localStorage.getItem('activeUser'));
-      const activeUser =
-        savedUser || users.find((user) => user.role === 'mahasiswa') || users[0];
+      const activeUser = getActiveUser() || (await getCurrentUser());
 
       if (!activeUser?.id) {
         throw new Error('Data pengguna aktif tidak ditemukan.');
@@ -149,23 +138,19 @@ export default function CreateTicket() {
     setSubmitError('');
 
     try {
-      const latestUser = JSON.parse(localStorage.getItem('activeUser')) || currentUser;
+      const latestUser = getActiveUser() || currentUser;
       if (!latestUser?.id) {
         throw new Error('Data pengguna aktif tidak ditemukan.');
       }
 
-      const gambarBukti = await bacaFoto(formData.bukti);
+      await bacaFoto(formData.bukti);
 
-      await postData('tickets', {
-        userId: latestUser.id,
+      await createTicket({
         judul: formData.judul,
         lantai: String(formData.lantai),
         ruangan: formData.ruangan,
         deskripsi: formData.deskripsi,
-        namaFileBukti: formData.bukti ? formData.bukti.name : 'Tidak ada file',
-        gambarBukti,
-        status: 'Menunggu',
-        tanggal: new Date().toISOString().slice(0, 10)
+        ...(formData.bukti ? { namaFileBukti: formData.bukti.name } : {}),
       });
 
       setShowSuccessToast(true);
