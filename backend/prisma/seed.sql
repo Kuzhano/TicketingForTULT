@@ -1,6 +1,3 @@
--- Seed data dummy berdasarkan frontend/src/data/{users,tickets,claimedTickets}.json
--- Jalankan dari folder backend: npx prisma db execute --file prisma/seed.sql
-
 INSERT INTO "User" ("id", "role", "name", "username", "password") VALUES
   ('tech-001', 'teknisi'::"Role", 'Dimas Pratama', 'dimas.pratama', '$2a$12$CAiULTGkA.v22DEjQLVp4e844RQpkARLbqSshp0wIkW1f1u.ubNO2'),
   ('tech-002', 'teknisi'::"Role", 'Rizky Maulana', 'rizky.maulana', '$2a$12$CAiULTGkA.v22DEjQLVp4e844RQpkARLbqSshp0wIkW1f1u.ubNO2'),
