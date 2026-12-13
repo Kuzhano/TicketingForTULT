@@ -93,5 +93,14 @@ export class TicketsController {
     return this.ticketsService.findBySubmitter(userId, user);
   }
 
-
+  @Patch(':id/admin-status')
+  @Roles('admin')
+  updateStatusByAdmin(@Param('id') id: string, @Body() rawBody: unknown) {
+    const body = ensureObject(rawBody);
+    return this.ticketsService.updateStatusByAdmin(id, {
+      status: parseStatus(body.status),
+      claimedAt: optionalDate(body, 'claimedAt'),
+      alasanPenolakan: optionalString(body, 'alasanPenolakan'),
+    });
+  }
 }

@@ -140,5 +140,53 @@ export class TicketsService {
     return { year: year ?? null, summary, monthly: rows };
   }
 
- 
+ async updateStatusByAdmin(id: string, input: AdminStatusInput) {
+    const ticket = await this.findById(id);
+
+    if (input.status === 'Diproses') {
+      if (!ticket.technicianId) {
+        throw new BadRequestException(
+          'Tugaskan teknisi terlebih dahulu sebelum mengubah status ke Diproses',
+        );
+      }
+      if (ticket.status !== 'Menunggu' && ticket.status !== 'Selesai') {
+        throw new BadRequestException(
+          `Status ${ticket.status} tidak dapat diubah ke Diproses`,
+        );
+      }
+
+      const isRejection = ticket.status === 'Selesai';
+      return this.prisma.ticket.update({
+        where: { id },
+        data: {
+          status: 'Diproses',
+          waktuKlaim:
+            input.claimedAt ?? (isRejection ? ticket.waktuKlaim : new Date()),
+          ...(isRejection && { alasanPenolakan: input.alasanPenolakan ?? null }),
+        },
+        include: ticketInclude,
+      });
+    }
+
+    if (input.status === 'Tervalidasi') {
+      if (ticket.status !== 'Selesai') {
+        throw new BadRequestException(
+          `Hanya tiket berstatus Selesai yang dapat divalidasi (status saat ini: ${ticket.status})`,
+        );
+      }
+      return this.prisma.ticket.update({
+        where: { id },
+        data: {
+          status: 'Tervalidasi',
+          alasanPenolakan: null,
+          ...(input.claimedAt && { waktuKlaim: input.claimedAt }),
+        },
+        include: ticketInclude,
+      });
+    }
+
+    throw new BadRequestException(
+      'Admin hanya dapat mengubah status ke "Diproses" atau "Tervalidasi"',
+    );
+  }
 }

@@ -122,6 +122,14 @@ export async function assignTechnician(ticketId, technicianId) {
   });
   return normalizeTicket(ticket);
 }
+
+export async function updateTicketStatusByAdmin(ticketId, payload) {
+  const ticket = await apiRequest(`/tickets/${encodeURIComponent(ticketId)}/admin-status`, {
+    method: 'PATCH',
+    body: payload,
+  });
+  return normalizeTicket(ticket);
+}
 // ---------- Tickets ----------
 
 export async function createTicket(payload) {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   BadgeCheck,
@@ -10,10 +10,12 @@ import {
   MapPin,
   X,
 } from 'lucide-react';
-import useTickets from '../hooks/useTickets';
-import { fetchData } from '../utils/api';
-
-const claimedUrl = new URL('../data/claimedTickets.json', import.meta.url).href;
+import {
+  getActiveUser,
+  getCurrentUser,
+  getTicketsByStatus,
+  updateTicketStatusByAdmin,
+} from '../utils/api';
 
 function formatTanggal(value) {
   if (!value) return 'Tanggal tidak tersedia';
@@ -28,17 +30,6 @@ function formatTanggal(value) {
       });
 }
 
-function bacaObjekStorage(key) {
-  const value = localStorage.getItem(key);
-  const parsed = value ? JSON.parse(value) : {};
-
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new Error(`Format data ${key} di browser tidak valid.`);
-  }
-
-  return parsed;
-}
-
 function gambarValid(gambar) {
   return (
     typeof gambar === 'string' &&
@@ -47,75 +38,43 @@ function gambarValid(gambar) {
 }
 
 export default function ValidasiTeknisi() {
-  const { tickets, loading, error, reload, ubahStatus } = useTickets();
-  const [admin, setAdmin] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem('activeUser') || 'null');
-    } catch {
-      return null;
-    }
-  });
-  const [users, setUsers] = useState([]);
-  const [assignments, setAssignments] = useState({});
-  const [documentation, setDocumentation] = useState({});
-  const [supportLoading, setSupportLoading] = useState(true);
-  const [supportError, setSupportError] = useState('');
+  const [admin, setAdmin] = useState(() => getActiveUser());
+  const [tickets, setTickets] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [pageError, setPageError] = useState('');
   const [selectedTicket, setSelectedTicket] = useState(null);
   const [askingForReason, setAskingForReason] = useState(false);
   const [reason, setReason] = useState('');
   const [actionError, setActionError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [message, setMessage] = useState('');
   const dialogRef = useRef(null);
 
-  useEffect(() => {
-    let active = true;
+  const reload = useCallback(async () => {
+    setIsLoading(true);
+    setPageError('');
 
-    async function loadSupportingData() {
-      setSupportLoading(true);
-      setSupportError('');
+    try {
+      const currentUser = getActiveUser() || (await getCurrentUser());
+      setAdmin(currentUser);
+      if (currentUser?.role !== 'admin') return;
 
-      try {
-        const [userData, claimedData] = await Promise.all([
-          fetchData('users'),
-          fetchData(claimedUrl),
-        ]);
-        if (!Array.isArray(userData) || !Array.isArray(claimedData)) {
-          throw new Error('Format data pengguna atau penugasan tidak valid.');
-        }
-
-        const savedAssignments = bacaObjekStorage('tult_assignments');
-        const savedDocumentation = bacaObjekStorage('tult_ticket_docs');
-        const activeUser = JSON.parse(localStorage.getItem('activeUser') || 'null');
-
-        if (active) {
-          setUsers(userData);
-          setAssignments({
-            ...Object.fromEntries(
-              claimedData.map((item) => [String(item.ticketId), item])
-            ),
-            ...savedAssignments,
-          });
-          setDocumentation(savedDocumentation);
-          setAdmin(activeUser);
-        }
-      } catch (loadError) {
-        if (active) {
-          setSupportError(
-            loadError instanceof Error
-              ? loadError.message
-              : 'Terjadi kesalahan saat memuat informasi tiket.'
-          );
-        }
-      } finally {
-        if (active) setSupportLoading(false);
-      }
+      const completedTickets = await getTicketsByStatus('Selesai');
+      setTickets(completedTickets);
+    } catch (loadError) {
+      setPageError(
+        loadError instanceof Error
+          ? loadError.message
+          : 'Terjadi kesalahan saat memuat informasi tiket.'
+      );
+    } finally {
+      setIsLoading(false);
     }
-
-    loadSupportingData();
-    return () => {
-      active = false;
-    };
   }, []);
+
+  useEffect(() => {
+    reload();
+  }, [reload]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -127,9 +86,9 @@ export default function ValidasiTeknisi() {
 
   const pendingTickets = useMemo(
     () =>
-      tickets
-        .filter((ticket) => ticket.status === 'Selesai')
-        .sort((a, b) => String(b.tanggal || '').localeCompare(String(a.tanggal || ''))),
+      [...tickets].sort((a, b) =>
+        String(b.tanggal || '').localeCompare(String(a.tanggal || ''))
+      ),
     [tickets]
   );
 
@@ -148,21 +107,34 @@ export default function ValidasiTeknisi() {
     setMessage('');
   }
 
-  function ubahStatusTiket(status, alasan = '') {
-    if (!selectedTicket) return;
+  async function ubahStatusTiket(status, alasan = '') {
+    if (!selectedTicket || isSubmitting) return;
 
-    const success = ubahStatus(selectedTicket.id, status, alasan);
-    if (!success) {
-      setActionError('Gagal menyimpan perubahan status tiket. Silakan coba lagi.');
-      return;
+    setIsSubmitting(true);
+    setActionError('');
+
+    try {
+      await updateTicketStatusByAdmin(selectedTicket.id, {
+        status,
+        ...(alasan ? { alasanPenolakan: alasan } : {}),
+      });
+
+      setTickets((prev) => prev.filter((item) => item.id !== selectedTicket.id));
+      setMessage(
+        status === 'Tervalidasi'
+          ? `Tiket ${selectedTicket.id} berhasil divalidasi.`
+          : `Tiket ${selectedTicket.id} ditolak dan dikembalikan ke status Diproses.`
+      );
+      closeDialog();
+    } catch (err) {
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : 'Gagal menyimpan perubahan status tiket. Silakan coba lagi.'
+      );
+    } finally {
+      setIsSubmitting(false);
     }
-
-    setMessage(
-      status === 'Tervalidasi'
-        ? `Tiket ${selectedTicket.id} berhasil divalidasi.`
-        : `Tiket ${selectedTicket.id} ditolak dan dikembalikan ke status Diproses.`
-    );
-    closeDialog();
   }
 
   if (admin?.role !== 'admin') {
@@ -178,9 +150,6 @@ export default function ValidasiTeknisi() {
       </section>
     );
   }
-
-  const isLoading = loading || supportLoading;
-  const pageError = error || supportError;
 
   return (
     <section className="mx-auto max-w-5xl">
@@ -299,13 +268,13 @@ export default function ValidasiTeknisi() {
                   <div>
                     <dt className="font-medium text-gray-500">Pelapor</dt>
                     <dd className="mt-1 text-gray-900">
-                      {users.find((user) => String(user.id) === String(selectedTicket.userId))?.name || selectedTicket.namaPelapor || 'Tidak diketahui'}
+                      {selectedTicket.pelapor?.name || selectedTicket.namaPelapor || 'Tidak diketahui'}
                     </dd>
                   </div>
                   <div>
                     <dt className="font-medium text-gray-500">Teknisi</dt>
                     <dd className="mt-1 text-gray-900">
-                      {users.find((user) => String(user.id) === String(assignments[String(selectedTicket.id)]?.technicianId))?.name || 'Belum tersedia'}
+                      {selectedTicket.teknisi?.name || selectedTicket.namaTeknisi || 'Belum tersedia'}
                     </dd>
                   </div>
                   <div>
@@ -353,24 +322,26 @@ export default function ValidasiTeknisi() {
 
               <section className="rounded-xl border border-blue-100 bg-blue-50/60 p-4">
                 <h3 className="font-semibold text-gray-900">Dokumentasi pekerjaan teknisi</h3>
-                {documentation[String(selectedTicket.id)] ? (
+                {selectedTicket.catatanTeknisi ||
+                selectedTicket.namaFileFotoPerbaikan ||
+                selectedTicket.tanggalDokumentasi ? (
                   <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
                     <div className="sm:col-span-2">
                       <dt className="font-medium text-gray-500">Catatan perbaikan</dt>
                       <dd className="mt-1 whitespace-pre-wrap text-gray-800">
-                        {documentation[String(selectedTicket.id)].catatan || 'Tidak ada catatan.'}
+                        {selectedTicket.catatanTeknisi || 'Tidak ada catatan.'}
                       </dd>
                     </div>
                     <div>
                       <dt className="font-medium text-gray-500">Tanggal dokumentasi</dt>
                       <dd className="mt-1 text-gray-800">
-                        {formatTanggal(documentation[String(selectedTicket.id)].tanggal)}
+                        {formatTanggal(selectedTicket.tanggalDokumentasi)}
                       </dd>
                     </div>
                     <div>
                       <dt className="font-medium text-gray-500">Foto hasil perbaikan</dt>
                       <dd className="mt-1 break-all text-gray-800">
-                        {documentation[String(selectedTicket.id)].namaFileFoto || 'Tidak ada foto'}
+                        {selectedTicket.namaFileFotoPerbaikan || 'Tidak ada foto'}
                       </dd>
                     </div>
                   </dl>
@@ -431,10 +402,10 @@ export default function ValidasiTeknisi() {
                         }
                         ubahStatusTiket('Diproses', reason.trim());
                       }}
-                      disabled={!reason.trim()}
+                      disabled={!reason.trim() || isSubmitting}
                       className="rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:bg-red-300"
                     >
-                      Tolak Pekerjaan
+                      {isSubmitting ? 'Memproses...' : 'Tolak Pekerjaan'}
                     </button>
                   </>
                 ) : (
@@ -449,10 +420,11 @@ export default function ValidasiTeknisi() {
                     <button
                       type="button"
                       onClick={() => ubahStatusTiket('Tervalidasi')}
-                      className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
+                      disabled={isSubmitting}
+                      className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-emerald-300"
                     >
                       <CheckCircle2 size={17} />
-                      Validasi
+                      {isSubmitting ? 'Memproses...' : 'Validasi'}
                     </button>
                   </>
                 )}
