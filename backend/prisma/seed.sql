@@ -7,7 +7,7 @@ INSERT INTO "User" ("id", "role", "name", "username", "password") VALUES
   ('admin-003', 'admin'::"Role", 'Siti Rahmawati', 'siti.rahmawati@example.com', '$2a$12$WzNAJQ2arWk0Hg9cxNxTY.LZQx.vKDTyWCCwLpg.TLY4XtT6lNP9u'),
   ('student-001', 'mahasiswa'::"Role", 'Fajar Nugraha', 'fajar.nugraha@example.com', '$2a$12$TefuvzgZZ1YqsH.ju7zphO13tnFlLIa06GpR6S6YdzFaeK9Gjwcyi'),
   ('student-002', 'mahasiswa'::"Role", 'Alya Maharani', 'alya.maharani@example.com', '$2a$12$ef4HqSXiWr2qotu3UAIGZ.jRoM.AQL/oHECt40ByP400JO0S/jNKS'),
-  ('student-003', 'mahasiswa'::"Role", 'Reza Firmansyah', 'reza.firmansyah@example.com', '$2a$12$ef4HqSXiWr2qotu3UAIGZ.jRoM.AQL/oHECt40ByP400JO0S/jNKS')
+  ('student-003', 'mahasiswa'::"Role", 'Reza Firmansyah', 'reza.firmansyah@example.com', '$2a$12$YD16NUJ7bkbDfbeZoP3Xx.1Xhgclobrh6nKLth57MlIVATGKA/HQO')
 ON CONFLICT ("id") DO NOTHING;
 
 INSERT INTO "Ticket" (
