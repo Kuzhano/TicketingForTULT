@@ -4,10 +4,60 @@
 // Get a free hosted Postgres database in seconds: `npx create-db`
 
 generator client {
-  provider = "prisma-client"
+  provider = "prisma-client-js"
   output   = "../generated/prisma"
 }
 
 datasource db {
   provider = "postgresql"
+}
+
+enum Role {
+  mahasiswa
+  teknisi
+  admin
+}
+
+enum TicketStatus {
+  Menunggu
+  Diproses
+  Selesai
+  Tervalidasi
+}
+
+model User {
+  id       String @id
+  role     Role
+  name     String
+  username String @unique
+  password String
+
+  createdTickets  Ticket[] @relation("PelaporTickets")
+  assignedTickets Ticket[] @relation("TeknisiTickets")
+}
+
+model Ticket {
+  id            String       @id @default(uuid())
+  judul         String
+  lantai        String
+  ruangan       String
+  deskripsi     String
+  namaFileBukti String?
+  status        TicketStatus @default(Menunggu)
+  waktuAju       DateTime     @default(now())
+
+  // FK ke pembuat tiket (mahasiswa) -> onDelete: SetNull
+  userId  String?
+  pelapor User?   @relation("PelaporTickets", fields: [userId], references: [id], onDelete: SetNull)
+
+  // FK ke teknisi yang ditugaskan / mengklaim -> onDelete: SetNull
+  technicianId String?
+  teknisi      User?     @relation("TeknisiTickets", fields: [technicianId], references: [id], onDelete: SetNull)
+  waktuKlaim   DateTime?
+
+  // Dokumentasi perbaikan teknisi & penolakan validasi admin
+  catatanTeknisi        String?
+  namaFileFotoPerbaikan String?
+  tanggalDokumentasi    DateTime?
+  alasanPenolakan       String?
 }
